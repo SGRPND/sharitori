@@ -1,0 +1,2425 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHARITORI — Precision Audio Restoration & Loudness Instrument</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --panel: #10131b;
+      --panel-sub: #0c0e15;
+      --border: #1e2433;
+      --border-hi: #2d364d;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --accent: #38bdf8;
+      --accent-dim: rgba(56, 189, 248, 0.15);
+      --amber: #f59e0b;
+      --amber-dim: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-dim: rgba(239, 68, 68, 0.16);
+      --emerald: #10b981;
+      --emerald-dim: rgba(16, 185, 129, 0.16);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 14px 18px;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .container { max-width: 1260px; margin: 0 auto; }
+
+    /* Top Edge Global Progress Bar */
+    .top-progress-track {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000;
+      background: transparent; pointer-events: none; overflow: hidden;
+    }
+    .top-progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc);
+      box-shadow: 0 0 10px var(--accent);
+      transition: width 0.25s ease-out, opacity 0.3s ease;
+      opacity: 0;
+    }
+    .top-progress-fill.active { opacity: 1; }
+
+    /* Full-window Drag Overlay */
+    .drag-overlay {
+      position: fixed; inset: 0; z-index: 999;
+      background: rgba(9, 11, 16, 0.88);
+      border: 2px dashed var(--accent);
+      display: none; align-items: center; justify-content: center;
+      flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    .drag-overlay.active { display: flex; }
+    .drag-overlay span { font-family: var(--mono); font-size: 1rem; letter-spacing: 0.14em; color: var(--accent); }
+
+    /* Top Header Bar */
+    header {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 {
+      font-size: 1.05rem; margin: 0; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase;
+    }
+    .brand .sub {
+      font-family: var(--mono); font-size: 0.68rem; color: var(--muted); letter-spacing: 0.08em;
+    }
+    .brand .version {
+      font-family: var(--mono); font-size: 0.68rem; color: var(--accent, #38bdf8);
+      border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px;
+      letter-spacing: 0.06em; white-space: nowrap;
+    }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .file-pill {
+      font-family: var(--mono); font-size: 0.74rem; color: var(--muted);
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 6px; max-width: 260px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .file-pill.loaded { color: var(--text); border-color: var(--border-hi); }
+
+    /* Base Buttons */
+    button {
+      background: #151924; color: var(--text); border: 1px solid var(--border-hi);
+      padding: 6px 12px; border-radius: 6px; cursor: pointer;
+      font-family: var(--mono); font-size: 0.74rem; font-weight: 600;
+      letter-spacing: 0.05em; transition: all 0.12s;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent); color: #05080f; border-color: var(--accent); font-weight: 700;
+    }
+    button.primary:hover:not(:disabled) { background: #7dd3fc; border-color: #7dd3fc; color: #05080f; }
+    button.danger-btn {
+      background: var(--red-dim); color: #fca5a5; border-color: rgba(239, 68, 68, 0.55);
+      padding: 3px 9px; font-size: 0.66rem; border-radius: 4px; cursor: pointer;
+    }
+    button.danger-btn:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.28); border-color: var(--red); color: #fff;
+    }
+
+    .kbd {
+      display: inline-block; font-size: 0.60rem; opacity: 0.65;
+      border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; line-height: 1.25;
+    }
+
+    /* Main Workspace Grid */
+    .main-grid {
+      display: grid; grid-template-columns: 356px 1fr; gap: 14px; align-items: stretch;
+    }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px;
+      display: flex; flex-direction: column;
+    }
+    .sec-title {
+      font-family: var(--mono); font-size: 0.66rem; font-weight: 700;
+      letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase;
+      margin: 0 0 6px 0; display: flex; justify-content: space-between; align-items: center;
+    }
+
+    /* Mini Header Pill Switch */
+    .mini-seg {
+      display: inline-flex; background: #07090d; border: 1px solid var(--border);
+      border-radius: 4px; padding: 1px; gap: 1px;
+    }
+    .mini-seg button {
+      background: transparent; border: none; color: var(--muted);
+      padding: 2px 6px; font-size: 0.60rem; border-radius: 3px;
+      letter-spacing: 0.04em; height: 18px;
+    }
+    .mini-seg button:hover:not(.active) { color: var(--text); }
+    .mini-seg button.active {
+      background: #1b2436; color: var(--accent);
+    }
+
+    /* Left Column: Precision Meters */
+    .meters-col { justify-content: space-between; gap: 10px; }
+    .meter-group-box {
+      width: 100%; background: var(--panel-sub); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 10px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    canvas#goniometer {
+      background: #080a0f; border: 1px solid #161b26; border-radius: 5px;
+      width: 100%; height: 224px; display: block;
+    }
+    canvas#vumeter {
+      background: #080a0f; border: 1px solid #161b26; border-radius: 5px;
+      width: 100%; height: 136px; display: block;
+    }
+    .meter-strip { width: 100%; }
+    .meter-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-family: var(--mono); font-size: 0.66rem; color: var(--muted); margin-bottom: 4px;
+    }
+    .meter-head .val-hi { color: var(--text); font-weight: 700; }
+    .corr-track {
+      position: relative; height: 9px; background: #080a0f;
+      border-radius: 4px; border: 1px solid #161b26; overflow: hidden;
+    }
+    .corr-center {
+      position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border-hi);
+    }
+    .corr-bar {
+      position: absolute; top: 1px; bottom: 1px; background: var(--accent); border-radius: 2px;
+    }
+    .lufs-track {
+      height: 11px; background: #080a0f; border-radius: 4px;
+      border: 1px solid #161b26; overflow: hidden; position: relative;
+    }
+    .lufs-bar {
+      height: 100%; width: 0%; background: rgba(56, 189, 248, 0.72);
+    }
+    .lufs-bar.hot { background: rgba(245, 158, 11, 0.78); }
+    .lufs-bar.over { background: rgba(239, 68, 68, 0.82); }
+    .lufs-st-marker {
+      position: absolute; top: 0; bottom: 0; width: 2.5px;
+      background: #f8fafc; box-shadow: 0 0 5px #fff;
+      left: 0%; transition: left 0.08s linear;
+    }
+    .lufs-scale-ticks {
+      display: flex; justify-content: space-between;
+      font-family: var(--mono); font-size: 0.56rem; color: #475569; margin-top: 2px;
+    }
+
+    /* Right Column: Transport, A/B Slots & Segmented Source Tabs */
+    .transport-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      justify-content: space-between; margin-bottom: 10px;
+    }
+    .transport-group {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .transport-btn {
+      height: 30px; padding: 0 11px; border-radius: 6px;
+    }
+    .transport-btn svg {
+      width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;
+    }
+    .transport-btn.loop-active {
+      background: var(--emerald-dim); border-color: var(--emerald); color: #6ee7b7;
+    }
+
+    /* Segmented Source Switcher & A/B Slot Switcher */
+    .source-tabs-wrap {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--panel-sub); border: 1px solid var(--border);
+      padding: 2px 4px 2px 8px; border-radius: 7px;
+    }
+    .source-tabs-label {
+      font-family: var(--mono); font-size: 0.60rem; font-weight: 700;
+      letter-spacing: 0.10em; color: var(--muted);
+    }
+    .source-tabs {
+      display: inline-flex; background: #07090d; border-radius: 5px; padding: 2px;
+      border: 1px solid #161b26; gap: 2px;
+    }
+    .source-tab, .slot-tab {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      height: 22px; padding: 0 8px; border-radius: 4px;
+      font-family: var(--mono); font-size: 0.68rem; font-weight: 700;
+      letter-spacing: 0.05em; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px;
+      transition: all 0.14s;
+    }
+    .source-tab:hover:not(:disabled):not(.active),
+    .slot-tab:hover:not(:disabled):not(.active) {
+      color: var(--text); border-color: transparent; background: rgba(255,255,255,0.03);
+    }
+    .source-tab.active {
+      background: #182232; color: var(--accent); border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    }
+    .source-tab[data-mode="original"].active {
+      background: #1e2433; color: #f8fafc; border-color: #475569;
+    }
+    .source-tab[data-mode="delta"].active {
+      background: #291d0e; color: var(--amber); border-color: rgba(245, 158, 11, 0.5);
+    }
+    .slot-tab.active {
+      background: #132520; color: #34d399; border-color: rgba(16, 185, 129, 0.5);
+    }
+    .slot-tab.has-data .tab-dot { opacity: 0.85; }
+    .tab-dot {
+      width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.30;
+    }
+    .source-tab.active .tab-dot, .slot-tab.active .tab-dot { opacity: 1; box-shadow: 0 0 6px currentColor; }
+
+    .toggle-pill {
+      display: inline-flex; align-items: center; gap: 5px; height: 30px;
+      font-family: var(--mono); font-size: 0.68rem; color: var(--muted);
+      background: var(--panel-sub); padding: 0 9px; border-radius: 6px;
+      border: 1px solid var(--border); cursor: pointer;
+    }
+    .toggle-pill input { accent-color: var(--accent); margin: 0; }
+    .toggle-pill:has(input:checked) { color: var(--text); border-color: var(--border-hi); }
+
+    /* Macro Strip (1-Pattern Render + MILD / STD / DEEP Snap Macros) */
+    .macro-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--panel-sub); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 10px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .macro-left, .macro-right {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .macro-title {
+      font-family: var(--mono); font-size: 0.62rem; font-weight: 700;
+      letter-spacing: 0.12em; color: var(--muted); margin-right: 2px;
+    }
+    .macro-btn {
+      height: 23px; padding: 0 9px; font-size: 0.66rem; border-radius: 4px;
+      background: #131722; border: 1px solid var(--border-hi); color: #cbd5e1;
+    }
+    .macro-btn.active {
+      background: var(--accent-dim); border-color: var(--accent); color: var(--accent);
+    }
+
+    /* Server Error Alert Banner */
+    .error-banner {
+      display: none;
+      background: #170d11;
+      border: 1px solid rgba(239, 68, 68, 0.55);
+      border-left: 3px solid var(--red);
+      border-radius: 6px;
+      padding: 9px 12px;
+      margin-bottom: 10px;
+      user-select: text;
+      animation: alertFadeIn 0.18s ease-out;
+    }
+    .error-banner.active { display: block; }
+    @keyframes alertFadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .error-banner-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 4px;
+    }
+    .error-badge-group {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .error-tag {
+      font-family: var(--mono); font-size: 0.62rem; font-weight: 700;
+      letter-spacing: 0.08em; padding: 2px 6px; border-radius: 4px;
+      background: rgba(239, 68, 68, 0.22); color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+    .error-title {
+      font-size: 0.80rem; font-weight: 700; color: #fecaca;
+    }
+    .error-actions { display: flex; gap: 5px; }
+    .error-actions button {
+      padding: 2px 8px; font-size: 0.62rem; height: 22px;
+      background: #221218; border-color: rgba(239, 68, 68, 0.4); color: #fca5a5;
+    }
+    .error-actions button:hover { border-color: var(--red); color: #fff; }
+    .error-detail {
+      font-family: var(--mono); font-size: 0.68rem; color: #cbd5e1;
+      background: #0c080a; border: 1px solid rgba(239, 68, 68, 0.22);
+      border-radius: 4px; padding: 5px 8px; margin-top: 4px;
+      max-height: 64px; overflow-y: auto; word-break: break-all;
+    }
+    .error-hint {
+      font-size: 0.72rem; color: #94a3b8; margin-top: 5px; line-height: 1.4;
+    }
+
+    /* Interactive Waveform Canvas + Processing Progress Overlay */
+    .wave-wrap {
+      position: relative; background: var(--panel-sub); border: 1px solid var(--border);
+      border-radius: 6px; margin-bottom: 10px; overflow: hidden; cursor: ew-resize;
+    }
+    canvas#waveform { width: 100%; height: 80px; display: block; }
+    .wave-overlay {
+      position: absolute; top: 5px; left: 8px; right: 8px;
+      display: flex; justify-content: space-between; pointer-events: none;
+      font-family: var(--mono); font-size: 0.66rem; color: var(--muted);
+    }
+    .wave-legend { display: flex; gap: 10px; }
+    .clip-dot { color: var(--red); }
+    .hotspot-tag { color: #34d399; }
+
+    /* Processing Progress Overlay inside Waveform Viewport */
+    .proc-overlay {
+      position: absolute; inset: 0; z-index: 10;
+      background: rgba(9, 11, 16, 0.90);
+      backdrop-filter: blur(2px);
+      display: none; flex-direction: column; justify-content: center;
+      padding: 10px 16px; gap: 6px; cursor: default;
+    }
+    .proc-overlay.active { display: flex; }
+    .proc-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-family: var(--mono); font-size: 0.70rem; font-weight: 700;
+      letter-spacing: 0.06em; color: var(--accent);
+    }
+    .proc-head-right {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .proc-head .pct { color: #f8fafc; }
+    .proc-bar-bg {
+      width: 100%; height: 6px; background: #141925;
+      border: 1px solid var(--border-hi); border-radius: 4px; overflow: hidden;
+      position: relative;
+    }
+    .proc-bar-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+      transition: width 0.22s ease-out;
+    }
+    .proc-steps {
+      display: flex; justify-content: space-between;
+      font-family: var(--mono); font-size: 0.58rem; color: var(--muted);
+    }
+    .proc-steps span.done { color: #94a3b8; }
+    .proc-steps span.curr { color: var(--accent); font-weight: 700; }
+
+    /* Compact HUD Telemetry & Diagnostic Badges */
+    .hud-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px;
+    }
+    @media (max-width: 680px) { .hud-row { grid-template-columns: 1fr 1fr; } }
+    .hud-cell {
+      background: var(--panel-sub); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 9px;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .hud-top {
+      display: flex; justify-content: space-between; align-items: center;
+      font-family: var(--mono); font-size: 0.62rem; color: var(--muted); letter-spacing: 0.05em;
+    }
+    .hud-flag {
+      font-size: 0.56rem; padding: 1px 5px; border-radius: 3px;
+      background: #161b26; color: var(--muted); border: 1px solid var(--border);
+    }
+    .hud-flag.warn { background: var(--amber-dim); color: var(--amber); border-color: rgba(245,158,11,0.4); }
+    .hud-flag.crit { background: var(--red-dim); color: var(--red); border-color: rgba(239,68,68,0.45); }
+    .hud-flag.ok { background: var(--accent-dim); color: var(--accent); border-color: rgba(56,189,248,0.35); }
+    .hud-val {
+      font-family: var(--mono); font-size: 0.82rem; font-weight: 700; color: var(--text);
+    }
+
+    /* 3-Group Compact Rotary Knob Matrix */
+    .dsp-sections {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; flex: 1;
+    }
+    @media (max-width: 780px) { .dsp-sections { grid-template-columns: 1fr; } }
+    .dsp-group {
+      background: var(--panel-sub); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 10px 12px;
+      display: flex; flex-direction: column;
+    }
+    .group-head {
+      font-family: var(--mono); font-size: 0.66rem; font-weight: 700;
+      letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase;
+      border-bottom: 1px solid var(--border); padding-bottom: 5px; margin-bottom: 10px;
+      display: flex; justify-content: space-between;
+    }
+    .knob-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px 6px; align-items: start;
+    }
+    .knob-cell {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+    }
+    .knob-lbl {
+      font-family: var(--mono); font-size: 0.65rem; font-weight: 600;
+      letter-spacing: 0.06em; color: var(--muted); margin-bottom: 5px;
+      text-transform: uppercase;
+    }
+    .knob-ring {
+      position: relative; width: 64px; height: 64px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .knob-rec-dot {
+      position: absolute; left: 50%; top: 50%;
+      width: 5px; height: 5px; margin-left: -2.5px; margin-top: -2.5px;
+      border-radius: 50%; background: #f8fafc;
+      box-shadow: 0 0 4px rgba(255,255,255,0.85);
+      pointer-events: none; opacity: 0; transition: opacity 0.2s;
+    }
+    .knob {
+      position: relative; width: 48px; height: 48px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 28%, #283042, #111520 72%);
+      border: 1px solid #333e54;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.12);
+      cursor: ns-resize; touch-action: none; outline: none;
+    }
+    .knob:focus-visible { border-color: var(--accent); }
+    .knob-pointer {
+      position: absolute; left: 50%; top: 4px; width: 2.5px; height: 13px; margin-left: -1.25px;
+      background: var(--accent); border-radius: 2px;
+    }
+    .knob-val {
+      font-family: var(--mono); font-size: 0.72rem; font-weight: 600;
+      color: var(--text); margin-top: 5px;
+    }
+    input.knob-hidden { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+
+    /* De-clip Hardware Switch inside Repair Group */
+    .hw-switch-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .hw-switch {
+      width: 48px; height: 48px; border-radius: 50%;
+      background: #131722; border: 1px solid var(--border-hi);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; font-family: var(--mono); font-size: 0.66rem; font-weight: 700;
+      color: var(--muted); transition: all 0.15s;
+    }
+    .hw-switch.on {
+      border-color: var(--accent); color: var(--accent);
+      background: var(--accent-dim); box-shadow: 0 0 10px rgba(56,189,248,0.18);
+    }
+
+    /* Footer Action Strip */
+    .footer-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .status-line {
+      font-family: var(--mono); font-size: 0.70rem; color: var(--muted);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .status-led {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
+    }
+    .status-led.ready { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+    .status-led.busy { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+    .status-led.error { background: var(--red); box-shadow: 0 0 6px var(--red); }
+    .footer-btns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .legend-tip {
+      font-family: var(--mono); font-size: 0.63rem; color: var(--muted);
+    }
+    .legend-tip .dot {
+      display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+      background: #f8fafc; vertical-align: middle; margin-right: 4px;
+    }
+  </style>
+</head>
+<body>
+<div class="top-progress-track"><div class="top-progress-fill" id="topProgressFill"></div></div>
+
+<div class="drag-overlay" id="dragOverlay">
+  <span>DROP AUDIO FILE TO ANALYZE</span>
+  <small style="font-family:var(--mono); color:var(--muted);">WAV / MP3 / FLAC / OGG</small>
+</div>
+
+<div class="container">
+  <header>
+    <div class="brand">
+      <h1>SHARITORI</h1>
+      <span class="version">0.83-beta</span>
+      <span class="sub">64-BIT SPECTRAL RESTORATION & LOUDNESS INSTRUMENT</span>
+    </div>
+    <div class="header-actions">
+      <div class="file-pill" id="filePill">NO FILE LOADED (DROP ANYWHERE)</div>
+      <button id="loadBtn" class="primary">LOAD FILE</button>
+      <input type="file" id="fileInput" accept=".wav,.mp3,.flac,.ogg,.aiff,.aif" hidden />
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <!-- Left Column: Two Grouped Meter Blocks -->
+    <div class="card meters-col">
+      <!-- Block 1: Stereo Vector & Phase Correlation -->
+      <div class="meter-group-box">
+        <div class="sec-title" style="margin-bottom:0;">
+          <span id="scopeTitle">GONIOMETER (M/S)</span>
+          <div class="mini-seg" id="scopeModeSeg" title="M/Sベクトル表示とL/Rリサージュ表示を切り替え">
+            <button type="button" class="active" data-scope="ms">M/S</button>
+            <button type="button" data-scope="xy">X-Y</button>
+          </div>
+        </div>
+        <canvas id="goniometer" width="320" height="224"></canvas>
+
+        <div class="meter-strip">
+          <div class="meter-head">
+            <span>PHASE CORRELATION</span>
+            <span class="val-hi" id="corrValue">+0.00</span>
+          </div>
+          <div class="corr-track">
+            <div class="corr-center"></div>
+            <div class="corr-bar" id="corrBar" style="left:50%; width:0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Block 2: VU Ballistics & K-Weighted Momentary/Short-Term LUFS -->
+      <div class="meter-group-box">
+        <div class="sec-title" style="margin-bottom:0;">
+          <span>VU METER</span>
+          <div class="mini-seg" id="vuPadSeg" title="0 VU 基準レベル切替（高音圧AI原音は -14 や -9 にすると針が振り切れません）">
+            <button type="button" class="active" data-ref="-18">-18</button>
+            <button type="button" data-ref="-14">-14</button>
+            <button type="button" data-ref="-9">-9 dB</button>
+          </div>
+        </div>
+        <canvas id="vumeter" width="320" height="136"></canvas>
+
+        <div class="meter-strip">
+          <div class="meter-head">
+            <span>LUFS (M / 3s S)</span>
+            <span class="val-hi" id="lufsReadout">M: -∞ / S: -∞</span>
+          </div>
+          <div class="lufs-track" title="バー: Momentary (400ms) / 白線マーカー: Short-term (3.0s)">
+            <div class="lufs-bar" id="lufsBar"></div>
+            <div class="lufs-st-marker" id="lufsStMarker"></div>
+          </div>
+          <div class="lufs-scale-ticks">
+            <span>-36</span><span>-24</span><span>-18</span><span>-14</span><span>-9</span><span>0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Transport, A/B Slots, Macros, Waveform, HUD & Knobs -->
+    <div class="card">
+      <div class="transport-bar">
+        <!-- Transport & Hotspot Loop -->
+        <div class="transport-group">
+          <button id="playBtn" class="primary transport-btn" disabled title="再生 / 一時停止 [Space]">
+            <svg viewBox="0 0 12 12"><polygon points="2,1 11,6 2,11"/></svg>
+            <span>PLAY</span>
+            <span class="kbd">SPC</span>
+          </button>
+          <button id="stopBtn" class="transport-btn" disabled title="停止して先頭（またはループ開始点）へ戻る">
+            <svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>
+            <span>STOP</span>
+          </button>
+          <button id="loopBtn" class="transport-btn" disabled title="検出された問題区間（Hotspot）をシームレスにループ再生 [L]">
+            <span>LOOP</span>
+            <span class="kbd">L</span>
+          </button>
+        </div>
+
+        <!-- Vertical Monitor Source Selector (CLEAN / ORIG / DELTA) -->
+        <div class="source-tabs-wrap" role="tablist" aria-label="Monitor Source">
+          <span class="source-tabs-label">SOURCE</span>
+          <div class="source-tabs">
+            <button type="button" role="tab" aria-selected="true" class="source-tab active" data-mode="processed" id="modeProcessed" disabled>
+              <span class="tab-dot"></span>CLEAN<span class="kbd">1</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="source-tab" data-mode="original" id="modeOriginal" disabled>
+              <span class="tab-dot"></span>ORIG<span class="kbd">2</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="source-tab" data-mode="delta" id="modeDelta" disabled>
+              <span class="tab-dot"></span>DELTA<span class="kbd">3</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Loudness Compensation Toggle -->
+        <label class="toggle-pill" title="処理前後のLUFS差を自動補正して等ラウドネス比較を行います [M]">
+          <input type="checkbox" id="gainMatchToggle" checked />
+          <span>GAIN MATCH<span class="kbd">M</span></span>
+        </label>
+      </div>
+
+      <!-- Macro Presets (MILD / STD / DEEP) & Horizontal A/B Comparison Slots -->
+      <div class="macro-bar">
+        <div class="macro-left">
+          <span class="macro-title">PRESET MACRO</span>
+          <button type="button" class="macro-btn active" data-macro="auto" id="macroAuto" disabled>AUTO</button>
+          <button type="button" class="macro-btn" data-macro="mild" id="macroMild" disabled title="質感優先の軽め補正">MILD</button>
+          <button type="button" class="macro-btn" data-macro="std" id="macroStd" disabled title="標準バランスのクリア化">STD</button>
+          <button type="button" class="macro-btn" data-macro="deep" id="macroDeep" disabled title="シャリ感・ノイズ徹底除去">DEEP</button>
+        </div>
+        <div class="macro-right">
+          <div class="source-tabs-wrap" role="tablist" aria-label="A/B Comparison Slot">
+            <span class="source-tabs-label">A/B SLOT</span>
+            <div class="source-tabs">
+              <button type="button" role="tab" aria-selected="true" class="slot-tab active" data-slot="A" id="slotBtnA" disabled>
+                <span class="tab-dot"></span>SLOT A
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="slot-tab" data-slot="B" id="slotBtnB" disabled>
+                <span class="tab-dot"></span>SLOT B<span class="kbd">X</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="macro-btn" id="copySlotBtn" disabled title="現在のスロット内容・設定をもう一方のスロットへ複製して比較準備">COPY A→B</button>
+        </div>
+      </div>
+
+      <!-- Detailed Server Error Alert Drawer -->
+      <div class="error-banner" id="errorBanner" role="alert">
+        <div class="error-banner-head">
+          <div class="error-badge-group">
+            <span class="error-tag" id="errCodeBadge">ERROR</span>
+            <span class="error-title" id="errTitleText">エラーが発生しました</span>
+          </div>
+          <div class="error-actions">
+            <button type="button" id="errCopyBtn" title="エラー詳細をクリップボードにコピー">COPY LOG</button>
+            <button type="button" id="errDismissBtn" title="通知を閉じる">✕</button>
+          </div>
+        </div>
+        <div class="error-detail" id="errDetailText" style="display:none;"></div>
+        <div class="error-hint" id="errHintText" style="display:none;"></div>
+      </div>
+
+      <!-- Interactive Stereo Waveform + Hotspot Loop Zone + Progress Overlay -->
+      <div class="wave-wrap" id="waveWrap" title="クリック/ドラッグでシーク · Shift+ドラッグでループ区間指定">
+        <canvas id="waveform" width="820" height="80"></canvas>
+        <div class="wave-overlay">
+          <span id="timeReadout">00:00.0 / 00:00.0</span>
+          <div class="wave-legend">
+            <span id="hotspotLegend" class="hotspot-tag" style="display:none;">◈ HOTSPOT</span>
+            <span id="clipLegend" class="clip-dot" style="display:none;">│ CLIP</span>
+            <span id="modeBadge">MONITOR: CLEAN [SLOT A]</span>
+          </div>
+        </div>
+
+        <!-- Progress Overlay with Cancel Button -->
+        <div class="proc-overlay" id="procOverlay">
+          <div class="proc-head">
+            <span id="procStageLabel">INITIALIZING...</span>
+            <div class="proc-head-right">
+              <span class="pct" id="procPctLabel">0% · 0.0s</span>
+              <button type="button" class="danger-btn" id="cancelProcBtn" title="処理を中断する [Esc]">
+                ✕ CANCEL<span class="kbd">ESC</span>
+              </button>
+            </div>
+          </div>
+          <div class="proc-bar-bg">
+            <div class="proc-bar-fill" id="procBarFill"></div>
+          </div>
+          <div class="proc-steps" id="procSteps">
+            <span data-step="0">1. UPLOAD</span>
+            <span data-step="1">2. ANALYZE</span>
+            <span data-step="2">3. 64-BIT DSP</span>
+            <span data-step="3">4. BUFFER DECODE</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact HUD Telemetry (including OVER-PROCESS Warning) -->
+      <div class="hud-row">
+        <div class="hud-cell">
+          <div class="hud-top"><span>INTEGRATED LUFS</span><span class="hud-flag" id="flagLufs">IDLE</span></div>
+          <div class="hud-val" id="statLufs">-- → --</div>
+        </div>
+        <div class="hud-cell">
+          <div class="hud-top"><span>TRUE PEAK / CLIP</span><span class="hud-flag" id="flagTp">IDLE</span></div>
+          <div class="hud-val" id="statTp">-- → --</div>
+        </div>
+        <div class="hud-cell">
+          <div class="hud-top"><span>PHASE CORR MIN</span><span class="hud-flag" id="flagPhase">IDLE</span></div>
+          <div class="hud-val" id="statCorr">-- → --</div>
+        </div>
+        <div class="hud-cell">
+          <div class="hud-top"><span>DELTA REMOVAL</span><span class="hud-flag" id="flagOver">IDLE</span></div>
+          <div class="hud-val" id="statDelta">-- / --</div>
+        </div>
+      </div>
+
+      <!-- 3-Group Compact Rotary Knob Matrix -->
+      <div class="dsp-sections">
+        <!-- Group 1: Repair -->
+        <div class="dsp-group">
+          <div class="group-head"><span>01 REPAIR</span><span>RESTORE</span></div>
+          <div class="knob-grid">
+            <div class="knob-cell">
+              <span class="knob-lbl">DE-CHIRP</span>
+              <input type="range" id="paramDechirp" min="0" max="1" step="0.05" value="0.50" />
+              <span class="knob-val" id="valDechirp">0.50</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">SIDE FOCUS</span>
+              <input type="range" id="paramSide" min="0" max="1" step="0.05" value="0.60" />
+              <span class="knob-val" id="valSide">0.60</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">DE-VERB (STEM)</span>
+              <input type="range" id="paramDeverb" min="0" max="1" step="0.05" value="0" />
+              <span class="knob-val" id="valDeverb">0.00</span>
+            </div>
+            <div class="hw-switch-box">
+              <span class="knob-lbl">DE-CLIP</span>
+              <button type="button" class="hw-switch on" id="declipBtn">ON</button>
+              <input type="checkbox" id="paramDeclip" checked hidden />
+              <span class="knob-val" id="valDeclip">SPLINE</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 2: Texture -->
+        <div class="dsp-group">
+          <div class="group-head"><span>02 TEXTURE</span><span>ANALOG & AIR</span></div>
+          <div class="knob-grid">
+            <div class="knob-cell">
+              <span class="knob-lbl">TRANSIENT</span>
+              <input type="range" id="paramTransient" min="0" max="1" step="0.05" value="0.30" />
+              <span class="knob-val" id="valTransient">0.30</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">TUBE WARMTH</span>
+              <input type="range" id="paramTube" min="0" max="1" step="0.05" value="0.20" />
+              <span class="knob-val" id="valTube">0.20</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">AIR EXCITER</span>
+              <input type="range" id="paramExciter" min="0" max="1" step="0.05" value="0.20" />
+              <span class="knob-val" id="valExciter">0.20</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 3: Master -->
+        <div class="dsp-group">
+          <div class="group-head"><span>03 MASTER</span><span>OUTPUT</span></div>
+          <div class="knob-grid">
+            <div class="knob-cell">
+              <span class="knob-lbl">MONO BASS</span>
+              <input type="range" id="paramMono" min="0" max="250" step="10" value="140" />
+              <span class="knob-val" id="valMono">140 Hz</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">TARGET LUFS</span>
+              <input type="range" id="paramLufs" min="-24" max="-9" step="0.5" value="-16.0" />
+              <span class="knob-val" id="valLufs">-16.0</span>
+            </div>
+            <div class="knob-cell">
+              <span class="knob-lbl">TP CEILING</span>
+              <input type="range" id="paramCeiling" min="-3.0" max="-0.1" step="0.1" value="-1.5" />
+              <span class="knob-val" id="valCeiling">-1.5 dB</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Strip -->
+      <div class="footer-bar">
+        <div class="status-line">
+          <span class="status-led" id="statusLed"></span>
+          <span id="statusText">READY — DROP AUDIO OR CLICK LOAD FILE</span>
+        </div>
+        <div class="footer-btns">
+          <span class="legend-tip"><span class="dot"></span>AI REC MARKER</span>
+          <button id="hotspotJumpBtn" disabled title="検出された問題区間（Hotspot）へジャンプしてループ">HOTSPOT</button>
+          <button id="applyBtn" class="primary" disabled>RENDER DSP</button>
+          <a id="downloadLink" style="display:none;"><button type="button">EXPORT 24BIT WAV</button></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentFileId = null;
+  let recommendedParams = null;
+  let beforeMetrics = null;
+  let detectedHotspot = null;
+  let monitorMode = "processed"; // "processed" | "original" | "delta"
+  let activeSlot = "A";            // "A" | "B"
+  let scopeMode = "ms";            // "ms" | "xy"
+  let vuZeroRefDb = -18.0;
+  let clipPositionsNorm = [];
+
+  // Region Loop State
+  let isLoopEnabled = false;
+  let loopStartSec = 0;
+  let loopEndSec = 0;
+
+  // Dual A/B Slot Memory
+  const slots = {
+    A: null,
+    B: null,
+  };
+
+  // Active Request / Cancellation Tracking
+  let isProcessingBusy = false;
+  let activeXhr = null;
+  let activeAbortController = null;
+  let pendingNewSessionId = null;
+  let lastErrorLogText = "";
+
+  const ANALYSER_FFT_SIZE = 4096;
+  let audioCtx = null;
+  let sharedOrigBuffer = null;
+  let sources = { original: null, processed: null, delta: null };
+  let gains = { original: null, processed: null, delta: null };
+  let splitter = null, analyserL = null, analyserR = null;
+  let kAnalyserL = null, kAnalyserR = null;
+  let isPlaying = false;
+  let startTime = 0;
+  let pauseOffset = 0;
+
+  const fileInput = document.getElementById("fileInput");
+  const loadBtn = document.getElementById("loadBtn");
+  const filePill = document.getElementById("filePill");
+  const dragOverlay = document.getElementById("dragOverlay");
+  const statusText = document.getElementById("statusText");
+  const statusLed = document.getElementById("statusLed");
+  const playBtn = document.getElementById("playBtn");
+  const stopBtn = document.getElementById("stopBtn");
+  const loopBtn = document.getElementById("loopBtn");
+  const gainMatchToggle = document.getElementById("gainMatchToggle");
+  const declipBtn = document.getElementById("declipBtn");
+  const paramDeclip = document.getElementById("paramDeclip");
+  const cancelProcBtn = document.getElementById("cancelProcBtn");
+
+  const errorBanner = document.getElementById("errorBanner");
+  const errCodeBadge = document.getElementById("errCodeBadge");
+  const errTitleText = document.getElementById("errTitleText");
+  const errDetailText = document.getElementById("errDetailText");
+  const errHintText = document.getElementById("errHintText");
+  const errCopyBtn = document.getElementById("errCopyBtn");
+  const errDismissBtn = document.getElementById("errDismissBtn");
+
+  const ICON_PLAY = '<svg viewBox="0 0 12 12"><polygon points="2,1 11,6 2,11"/></svg><span>PLAY</span><span class="kbd">SPC</span>';
+  const ICON_PAUSE = '<svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="3" height="9" rx="0.6"/><rect x="7" y="1.5" width="3" height="9" rx="0.6"/></svg><span>PAUSE</span><span class="kbd">SPC</span>';
+
+  function setStatus(msg, state = "idle") {
+    statusText.textContent = msg;
+    statusLed.className = "status-led"
+      + (state === "ready" ? " ready"
+       : state === "busy" ? " busy"
+       : state === "error" ? " error" : "");
+  }
+
+  // ===== Detailed Error Alert Controller =====
+  function showErrorAlert({ code = "ERROR", status = null, message = "エラーが発生しました", detail = "", hint = "" }) {
+    const tagText = status ? `HTTP ${status} · ${code}` : code;
+    errCodeBadge.textContent = tagText;
+    errTitleText.textContent = message;
+
+    if (detail) {
+      errDetailText.textContent = detail;
+      errDetailText.style.display = "block";
+    } else {
+      errDetailText.style.display = "none";
+    }
+
+    if (hint) {
+      errHintText.textContent = `対策ヒント: ${hint}`;
+      errHintText.style.display = "block";
+    } else {
+      errHintText.style.display = "none";
+    }
+
+    lastErrorLogText = [
+      `[SHARITORI ERROR LOG] ${new Date().toISOString()}`,
+      `Code: ${tagText}`,
+      `Message: ${message}`,
+      detail ? `Detail: ${detail}` : null,
+      hint ? `Hint: ${hint}` : null,
+    ].filter(Boolean).join("\n");
+
+    errorBanner.classList.add("active");
+    setStatus(`ERROR: ${message}`, "error");
+  }
+
+  function hideErrorAlert() {
+    errorBanner.classList.remove("active");
+  }
+
+  errDismissBtn.addEventListener("click", hideErrorAlert);
+  errCopyBtn.addEventListener("click", async () => {
+    if (!lastErrorLogText) return;
+    try {
+      await navigator.clipboard.writeText(lastErrorLogText);
+      const orig = errCopyBtn.textContent;
+      errCopyBtn.textContent = "COPIED!";
+      setTimeout(() => { errCopyBtn.textContent = orig; }, 1400);
+    } catch (_) {}
+  });
+
+  function parseHttpErrorResponse(status, rawText) {
+    let parsed = null;
+    try { parsed = JSON.parse(rawText); } catch (_) {}
+
+    if (parsed && typeof parsed === "object" && parsed.detail) {
+      if (typeof parsed.detail === "object") {
+        return {
+          status,
+          code: parsed.detail.code || `HTTP_${status}`,
+          message: parsed.detail.message || `サーバーエラー (HTTP ${status})`,
+          detail: parsed.detail.detail || "",
+          hint: parsed.detail.hint || "",
+        };
+      }
+      return { status, code: `HTTP_${status}`, message: String(parsed.detail), detail: "", hint: "" };
+    }
+    return {
+      status,
+      code: `HTTP_${status}`,
+      message: `サーバーからエラー応答が返されました (HTTP ${status})`,
+      detail: rawText ? rawText.slice(0, 400) : "レスポンス本文なし",
+      hint: status >= 500 ? "サーバー側の処理で例外が発生しました。ターミナルログを確認してください。" : "リクエスト内容を確認してください。",
+    };
+  }
+
+  // ===== Progress Bar & Cancellation Controller =====
+  const topProgressFill = document.getElementById("topProgressFill");
+  const procOverlay = document.getElementById("procOverlay");
+  const procStageLabel = document.getElementById("procStageLabel");
+  const procPctLabel = document.getElementById("procPctLabel");
+  const procBarFill = document.getElementById("procBarFill");
+  const procStepEls = document.querySelectorAll("#procSteps span");
+
+  let progressTimer = null;
+  let progressStartMs = 0;
+  let progressCurrent = 0;
+  let progressTarget = 0;
+  let progressStageText = "";
+
+  function startProgress(stageIdx, stageText, initialPct, ceilingPct) {
+    if (!progressStartMs) progressStartMs = performance.now();
+    isProcessingBusy = true;
+    progressStageText = stageText;
+    progressCurrent = Math.max(progressCurrent, initialPct);
+    progressTarget = ceilingPct;
+
+    topProgressFill.classList.add("active");
+    procOverlay.classList.add("active");
+    loadBtn.disabled = true;
+    cancelProcBtn.disabled = false;
+
+    procStepEls.forEach((el, idx) => {
+      el.className = idx < stageIdx ? "done" : idx === stageIdx ? "curr" : "";
+    });
+
+    if (!progressTimer) {
+      progressTimer = setInterval(() => {
+        progressCurrent += (progressTarget - progressCurrent) * 0.06;
+        const elapsed = ((performance.now() - progressStartMs) / 1000).toFixed(1);
+        const pctInt = Math.min(99, Math.round(progressCurrent));
+        procStageLabel.textContent = progressStageText;
+        procPctLabel.textContent = `${pctInt}% · ${elapsed}s`;
+        procBarFill.style.width = `${progressCurrent}%`;
+        topProgressFill.style.width = `${progressCurrent}%`;
+      }, 60);
+    }
+  }
+
+  function finishProgress(success = true) {
+    if (progressTimer) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    }
+    const elapsed = progressStartMs ? ((performance.now() - progressStartMs) / 1000).toFixed(1) : "0.0";
+    progressStartMs = 0;
+    isProcessingBusy = false;
+    loadBtn.disabled = false;
+    activeXhr = null;
+    activeAbortController = null;
+
+    if (success) {
+      procStageLabel.textContent = "COMPLETE";
+      procPctLabel.textContent = `100% · ${elapsed}s`;
+      procBarFill.style.width = "100%";
+      topProgressFill.style.width = "100%";
+      procStepEls.forEach(el => { el.className = "done"; });
+      setTimeout(() => {
+        procOverlay.classList.remove("active");
+        topProgressFill.classList.remove("active");
+        setTimeout(() => {
+          progressCurrent = 0;
+          procBarFill.style.width = "0%";
+          topProgressFill.style.width = "0%";
+        }, 250);
+      }, 320);
+    } else {
+      procOverlay.classList.remove("active");
+      topProgressFill.classList.remove("active");
+      progressCurrent = 0;
+      procBarFill.style.width = "0%";
+      topProgressFill.style.width = "0%";
+    }
+  }
+
+  function cancelActiveOperation() {
+    if (!isProcessingBusy) return;
+    if (activeXhr) { try { activeXhr.abort(); } catch (_) {} activeXhr = null; }
+    if (activeAbortController) { try { activeAbortController.abort(); } catch (_) {} activeAbortController = null; }
+
+    if (pendingNewSessionId) {
+      const sid = pendingNewSessionId;
+      pendingNewSessionId = null;
+      fetch(`/api/session/${sid}`, { method: "DELETE" }).catch(() => {});
+    }
+
+    finishProgress(false);
+    document.getElementById("applyBtn").disabled = !currentFileId;
+    if (!currentFileId) {
+      filePill.textContent = "NO FILE LOADED (DROP ANYWHERE)";
+      filePill.classList.remove("loaded");
+    }
+    setStatus("CANCELLED BY USER", currentFileId ? "ready" : "idle");
+  }
+  cancelProcBtn.addEventListener("click", cancelActiveOperation);
+
+  // Scope & VU Pad Switchers
+  document.querySelectorAll("#scopeModeSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#scopeModeSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      scopeMode = btn.dataset.scope;
+      document.getElementById("scopeTitle").textContent =
+        scopeMode === "ms" ? "GONIOMETER (M/S)" : "LISSAJOUS (L/R X-Y)";
+    });
+  });
+
+  document.querySelectorAll("#vuPadSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#vuPadSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      vuZeroRefDb = parseFloat(btn.dataset.ref);
+    });
+  });
+
+  // De-clip hardware toggle
+  function syncDeclipBtn() {
+    const on = paramDeclip.checked;
+    declipBtn.classList.toggle("on", on);
+    declipBtn.textContent = on ? "ON" : "OFF";
+    document.getElementById("valDeclip").textContent = on ? "SPLINE" : "BYPASS";
+  }
+  declipBtn.addEventListener("click", () => {
+    paramDeclip.checked = !paramDeclip.checked;
+    syncDeclipBtn();
+    clearMacroHighlight();
+  });
+
+  // Slider & Knob Bindings
+  const knobRegistry = {};
+  const sliderBindings = [
+    ["paramDechirp", "valDechirp", v => Number(v).toFixed(2), "dechirp_strength"],
+    ["paramSide", "valSide", v => Number(v).toFixed(2), "side_focus"],
+    ["paramDeverb", "valDeverb", v => Number(v).toFixed(2), "deverb_amount"],
+    ["paramTransient", "valTransient", v => Number(v).toFixed(2), "transient_boost"],
+    ["paramTube", "valTube", v => Number(v).toFixed(2), "tube_warmth"],
+    ["paramExciter", "valExciter", v => Number(v).toFixed(2), "exciter_amount"],
+    ["paramMono", "valMono", v => `${v} Hz`, "mono_below_hz"],
+    ["paramLufs", "valLufs", v => `${Number(v).toFixed(1)}`, "target_lufs"],
+    ["paramCeiling", "valCeiling", v => `${Number(v).toFixed(1)} dB`, "true_peak_ceiling"],
+  ];
+  sliderBindings.forEach(([id, outId, fmt]) => {
+    const el = document.getElementById(id);
+    const out = document.getElementById(outId);
+    el.addEventListener("input", () => { out.textContent = fmt(el.value); });
+  });
+
+  function clearMacroHighlight() {
+    document.querySelectorAll(".macro-btn[data-macro]").forEach(b => b.classList.remove("active"));
+  }
+
+  function attachKnob(input) {
+    const unit = document.createElement("div");
+    unit.innerHTML = `<div class="knob-ring"><div class="knob-rec-dot"></div><div class="knob" tabindex="0" role="slider"><div class="knob-pointer"></div></div></div>`;
+    const ring = unit.firstElementChild;
+    input.parentNode.insertBefore(ring, input);
+    input.classList.add("knob-hidden");
+    const knob = ring.querySelector(".knob");
+    const recDot = ring.querySelector(".knob-rec-dot");
+
+    const min = parseFloat(input.min), max = parseFloat(input.max), step = parseFloat(input.step || "1");
+    const decimals = (String(step).split(".")[1] || "").length;
+
+    function angleFromVal(v) {
+      const f = Math.max(0, Math.min(1, (v - min) / (max - min)));
+      return -135 + 270 * f;
+    }
+    function render() {
+      const v = parseFloat(input.value);
+      const f = (v - min) / (max - min);
+      knob.style.transform = `rotate(${angleFromVal(v)}deg)`;
+      ring.style.background = `conic-gradient(from -135deg, var(--accent) 0deg ${270 * f}deg, #1c2230 ${270 * f}deg 270deg, transparent 270deg 360deg)`;
+      knob.setAttribute("aria-valuenow", v);
+    }
+    function setRecommended(recVal) {
+      if (recVal == null || isNaN(recVal)) {
+        recDot.style.opacity = "0";
+        return;
+      }
+      const deg = angleFromVal(recVal);
+      recDot.style.transform = `rotate(${deg}deg) translateY(-28px)`;
+      recDot.style.opacity = "0.95";
+    }
+    function setValue(v, userInitiated = false) {
+      v = Math.max(min, Math.min(max, v));
+      v = min + Math.round((v - min) / step) * step;
+      input.value = parseFloat(v.toFixed(decimals));
+      input.dispatchEvent(new Event("input"));
+      if (userInitiated) clearMacroHighlight();
+    }
+    input.addEventListener("input", render);
+
+    let drag = null;
+    knob.addEventListener("pointerdown", e => {
+      drag = { y: e.clientY, v: parseFloat(input.value) };
+      knob.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    knob.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const scale = (max - min) / (e.shiftKey ? 1500 : 150);
+      setValue(drag.v + (drag.y - e.clientY) * scale, true);
+    });
+    knob.addEventListener("pointerup", () => { drag = null; });
+    knob.addEventListener("pointercancel", () => { drag = null; });
+    knob.addEventListener("wheel", e => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      setValue(parseFloat(input.value) + dir * step * (e.shiftKey ? 1 : 4), true);
+    }, { passive: false });
+    knob.addEventListener("dblclick", () => setValue(parseFloat(input.defaultValue), true));
+    knob.addEventListener("keydown", e => {
+      if (e.key === "ArrowUp" || e.key === "ArrowRight") { setValue(parseFloat(input.value) + step, true); e.preventDefault(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowLeft") { setValue(parseFloat(input.value) - step, true); e.preventDefault(); }
+    });
+    render();
+    knobRegistry[input.id] = { setRecommended, setValue };
+  }
+  document.querySelectorAll('.dsp-sections input[type="range"]').forEach(attachKnob);
+
+  // ===== 3-Stage Macro Presets (AUTO / MILD / STD / DEEP) =====
+  const MACROS = {
+    mild: { dechirp_strength: 0.25, side_focus: 0.55, deverb_amount: 0.0, transient_boost: 0.15, tube_warmth: 0.15, exciter_amount: 0.15 },
+    std:  { dechirp_strength: 0.55, side_focus: 0.65, deverb_amount: 0.0, transient_boost: 0.30, tube_warmth: 0.25, exciter_amount: 0.20 },
+    deep: { dechirp_strength: 0.85, side_focus: 0.80, deverb_amount: 0.0, transient_boost: 0.45, tube_warmth: 0.35, exciter_amount: 0.12 },
+  };
+
+  document.querySelectorAll(".macro-btn[data-macro]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (!currentFileId || isProcessingBusy) return;
+      const mKey = btn.dataset.macro;
+      document.querySelectorAll(".macro-btn[data-macro]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+
+      if (mKey === "auto" && recommendedParams) {
+        applyParamsToSliders(recommendedParams);
+      } else if (MACROS[mKey]) {
+        const current = getCurrentSliderParams();
+        applyParamsToSliders({ ...current, ...MACROS[mKey] });
+      }
+      await runProcessing(false);
+    });
+  });
+
+  // ===== A/B Comparison Slots =====
+  function updateSlotButtonsUI() {
+    ["A", "B"].forEach(s => {
+      const btn = document.getElementById(`slotBtn${s}`);
+      const isAct = activeSlot === s;
+      btn.classList.toggle("active", isAct);
+      btn.classList.toggle("has-data", Boolean(slots[s]));
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+    const copyBtn = document.getElementById("copySlotBtn");
+    copyBtn.textContent = activeSlot === "A" ? "COPY A→B" : "COPY B→A";
+    updateMonitorBadge();
+  }
+
+  function updateMonitorBadge() {
+    const slotData = slots[activeSlot];
+    const deltaGainStr = (slotData && slotData.deltaBoostDb > 0.5)
+      ? ` (+${slotData.deltaBoostDb.toFixed(1)}dB)`
+      : "";
+    const labelMap = {
+      processed: `MONITOR: CLEAN [SLOT ${activeSlot}]`,
+      original: `MONITOR: ORIG (BYPASS)`,
+      delta: `MONITOR: DELTA${deltaGainStr} [SLOT ${activeSlot}]`,
+    };
+    document.getElementById("modeBadge").textContent = labelMap[monitorMode] || "";
+  }
+
+  function switchSlot(targetSlot) {
+    if (activeSlot === targetSlot) return;
+    if (!slots[targetSlot]) {
+      activeSlot = targetSlot;
+      updateSlotButtonsUI();
+      setStatus(`SLOT ${targetSlot} SELECTED (EMPTY) — ADJUST OR CLICK MACRO/RENDER DSP`, "ready");
+      return;
+    }
+
+    const wasPlaying = isPlaying;
+    const savedOffset = getCurrentOffset();
+    if (wasPlaying) stopPlayback(false);
+
+    activeSlot = targetSlot;
+    const sd = slots[targetSlot];
+    applyParamsToSliders(sd.params);
+    updateHudForSlot(sd);
+
+    const dl = document.getElementById("downloadLink");
+    dl.href = sd.processedUrl;
+    dl.download = sd.downloadFilename;
+
+    updateSlotButtonsUI();
+
+    if (wasPlaying) {
+      pauseOffset = Math.min(savedOffset, sd.processedBuf.duration - 0.05);
+      startPlayback();
+    } else {
+      updateMonitorGains(true);
+    }
+  }
+
+  document.getElementById("slotBtnA").addEventListener("click", () => switchSlot("A"));
+  document.getElementById("slotBtnB").addEventListener("click", () => switchSlot("B"));
+
+  document.getElementById("copySlotBtn").addEventListener("click", () => {
+    const srcSlot = activeSlot;
+    const dstSlot = srcSlot === "A" ? "B" : "A";
+    if (!slots[srcSlot]) return;
+    slots[dstSlot] = { ...slots[srcSlot], params: { ...slots[srcSlot].params } };
+    switchSlot(dstSlot);
+    setStatus(`CLONED SLOT ${srcSlot} → SLOT ${dstSlot} — CHANGE MACRO OR KNOBS & RENDER`, "ready");
+  });
+
+  function updateHudForSlot(sd) {
+    if (!sd || !beforeMetrics) return;
+    const after = sd.afterMetrics;
+    const dStats = sd.deltaStats || {};
+
+    document.getElementById("statLufs").textContent =
+      `${beforeMetrics.integrated_lufs.toFixed(1)} → ${after.integrated_lufs.toFixed(1)}`;
+    document.getElementById("statTp").textContent =
+      `${beforeMetrics.true_peak_dbtp.toFixed(1)} → ${after.true_peak_dbtp.toFixed(1)}`;
+    document.getElementById("statCorr").textContent =
+      `${beforeMetrics.phase_correlation_min.toFixed(2)} → ${after.phase_correlation_min.toFixed(2)}`;
+
+    const remDb = dStats.removal_ratio_db != null ? `${dStats.removal_ratio_db.toFixed(1)} dB` : "--";
+    const corrVal = dStats.delta_music_corr != null ? dStats.delta_music_corr.toFixed(2) : "--";
+    document.getElementById("statDelta").textContent = `${remDb} / r=${corrVal}`;
+
+    const flagOver = document.getElementById("flagOver");
+    if (dStats.over_process_flag) {
+      flagOver.textContent = "OVER-PROCESS";
+      flagOver.className = "hud-flag crit";
+    } else if (dStats.removal_ratio_db != null && dStats.removal_ratio_db > -20.0) {
+      flagOver.textContent = "STRONG";
+      flagOver.className = "hud-flag warn";
+    } else {
+      flagOver.textContent = "OPTIMAL";
+      flagOver.className = "hud-flag ok";
+    }
+  }
+
+  // ===== Hotspot & Region Loop Controls =====
+  function setLoopEnabled(enabled) {
+    isLoopEnabled = enabled;
+    loopBtn.classList.toggle("loop-active", enabled);
+  }
+
+  loopBtn.addEventListener("click", () => {
+    if (!sharedOrigBuffer) return;
+    setLoopEnabled(!isLoopEnabled);
+    if (isLoopEnabled && loopEndSec <= loopStartSec + 0.2) {
+      applyDetectedHotspot();
+    }
+  });
+
+  function applyDetectedHotspot() {
+    if (!sharedOrigBuffer) return;
+    const tot = sharedOrigBuffer.duration;
+    if (detectedHotspot && detectedHotspot.end_sec > detectedHotspot.start_sec) {
+      loopStartSec = Math.max(0, detectedHotspot.start_sec);
+      loopEndSec = Math.min(tot, detectedHotspot.end_sec);
+    } else {
+      loopStartSec = 0;
+      loopEndSec = Math.min(tot, 12.0);
+    }
+    const legend = document.getElementById("hotspotLegend");
+    legend.textContent = `◈ LOOP ${formatTimeShort(loopStartSec)}–${formatTimeShort(loopEndSec)}`;
+    legend.style.display = "inline";
+  }
+
+  document.getElementById("hotspotJumpBtn").addEventListener("click", () => {
+    if (!sharedOrigBuffer) return;
+    applyDetectedHotspot();
+    setLoopEnabled(true);
+    if (isPlaying) {
+      stopPlayback(false);
+      pauseOffset = loopStartSec;
+      startPlayback();
+    } else {
+      pauseOffset = loopStartSec;
+      updateTimeReadout(pauseOffset);
+    }
+  });
+
+  // Full-Window Drag & Drop + Load Button
+  loadBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) {
+      handleFileUpload(fileInput.files[0]);
+      fileInput.value = "";
+    }
+  });
+
+  let dragDepth = 0;
+  window.addEventListener("dragenter", e => {
+    e.preventDefault();
+    if (isProcessingBusy) return;
+    dragDepth++;
+    dragOverlay.classList.add("active");
+  });
+  window.addEventListener("dragleave", e => {
+    e.preventDefault();
+    dragDepth--;
+    if (dragDepth <= 0) { dragDepth = 0; dragOverlay.classList.remove("active"); }
+  });
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => {
+    e.preventDefault();
+    dragDepth = 0;
+    dragOverlay.classList.remove("active");
+    if (isProcessingBusy) return;
+    if (e.dataTransfer.files.length) handleFileUpload(e.dataTransfer.files[0]);
+  });
+
+  function postFormWithUploadProgress(url, formData, onUploadDone) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      activeXhr = xhr;
+      xhr.open("POST", url);
+
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable) {
+          const ratio = e.loaded / e.total;
+          progressCurrent = Math.max(progressCurrent, 5 + ratio * 18);
+          if (ratio >= 0.99 && onUploadDone) onUploadDone();
+        }
+      };
+
+      xhr.onload = () => {
+        activeXhr = null;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch (err) {
+            reject({
+              code: "INVALID_JSON_RESPONSE",
+              status: xhr.status,
+              message: "サーバーからの解析レスポンスの解釈に失敗しました",
+              detail: String(err),
+              hint: "サーバーログを確認してください。",
+            });
+          }
+        } else {
+          reject(parseHttpErrorResponse(xhr.status, xhr.responseText));
+        }
+      };
+
+      xhr.onabort = () => { activeXhr = null; reject({ aborted: true }); };
+      xhr.onerror = () => {
+        activeXhr = null;
+        reject({
+          code: "NETWORK_ERROR",
+          message: "サーバーへの接続に失敗しました（ネットワークエラー）",
+          detail: "POST /api/analyze に到達できませんでした",
+          hint: "python web_app.py が起動しているか確認してください。",
+        });
+      };
+
+      xhr.send(formData);
+    });
+  }
+
+  async function handleFileUpload(file) {
+    hideErrorAlert();
+    stopPlayback(true);
+    const prevPillText = filePill.textContent;
+    const prevPillLoaded = filePill.classList.contains("loaded");
+
+    filePill.textContent = file.name;
+    filePill.classList.add("loaded");
+    setStatus(`ANALYZING: ${file.name} ...`, "busy");
+
+    startProgress(0, `UPLOADING: ${file.name}`, 4, 24);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    let data;
+    try {
+      data = await postFormWithUploadProgress("/api/analyze", formData, () => {
+        startProgress(1, "ANALYZING SPECTRUM, HOTSPOT & TRUE PEAK...", 25, 48);
+      });
+    } catch (err) {
+      if (err && err.aborted) {
+        if (prevPillLoaded) filePill.textContent = prevPillText;
+        return;
+      }
+      finishProgress(false);
+      if (prevPillLoaded) filePill.textContent = prevPillText;
+      else {
+        filePill.textContent = "NO FILE LOADED (DROP ANYWHERE)";
+        filePill.classList.remove("loaded");
+      }
+      showErrorAlert(err || { message: "音声解析に失敗しました" });
+      return;
+    }
+
+    pendingNewSessionId = data.file_id;
+    const analysis = data.analysis;
+    const m = analysis.metrics;
+    beforeMetrics = m;
+    recommendedParams = analysis.recommended_params;
+    detectedHotspot = analysis.hotspot || null;
+
+    slots.A = null;
+    slots.B = null;
+    activeSlot = "A";
+    sharedOrigBuffer = null;
+
+    currentFileId = data.file_id;
+
+    document.getElementById("statLufs").textContent = `${m.integrated_lufs.toFixed(1)} → --`;
+    const flagLufs = document.getElementById("flagLufs");
+    flagLufs.textContent = m.integrated_lufs > -11.0 ? "HOT" : "NOMINAL";
+    flagLufs.className = "hud-flag " + (m.integrated_lufs > -11.0 ? "warn" : "ok");
+
+    document.getElementById("statTp").textContent = `${m.true_peak_dbtp.toFixed(1)} → --`;
+    const flagTp = document.getElementById("flagTp");
+    flagTp.textContent = (m.true_peak_dbtp > -0.2 || m.clipped_segments > 5) ? `CLIP ${m.clipped_segments}` : "SAFE";
+    flagTp.className = "hud-flag " + ((m.true_peak_dbtp > -0.2 || m.clipped_segments > 5) ? "crit" : "ok");
+
+    document.getElementById("statCorr").textContent = `${m.phase_correlation_min.toFixed(2)} → --`;
+    const flagPhase = document.getElementById("flagPhase");
+    flagPhase.textContent = m.phase_correlation_min < 0 ? "OUT-PHASE" : (m.phase_correlation_min < 0.2 ? "WIDE" : "COHERENT");
+    flagPhase.className = "hud-flag " + (m.phase_correlation_min < 0 ? "crit" : (m.phase_correlation_min < 0.2 ? "warn" : "ok"));
+
+    sliderBindings.forEach(([id, , , key]) => {
+      if (knobRegistry[id]) knobRegistry[id].setRecommended(recommendedParams[key]);
+    });
+    applyParamsToSliders(recommendedParams);
+    document.querySelectorAll(".macro-btn[data-macro]").forEach(b => {
+      b.disabled = false;
+      b.classList.toggle("active", b.dataset.macro === "auto");
+    });
+
+    document.getElementById("applyBtn").disabled = false;
+
+    await runProcessing(true);
+    pendingNewSessionId = null;
+  }
+
+  function getCurrentSliderParams() {
+    return {
+      declip: paramDeclip.checked,
+      dechirp_strength: parseFloat(document.getElementById("paramDechirp").value),
+      deverb_amount: parseFloat(document.getElementById("paramDeverb").value),
+      side_focus: parseFloat(document.getElementById("paramSide").value),
+      transient_boost: parseFloat(document.getElementById("paramTransient").value),
+      tube_warmth: parseFloat(document.getElementById("paramTube").value),
+      exciter_amount: parseFloat(document.getElementById("paramExciter").value),
+      mono_below_hz: parseFloat(document.getElementById("paramMono").value),
+      target_lufs: parseFloat(document.getElementById("paramLufs").value),
+      true_peak_ceiling: parseFloat(document.getElementById("paramCeiling").value),
+    };
+  }
+
+  function applyParamsToSliders(p) {
+    paramDeclip.checked = p.declip;
+    syncDeclipBtn();
+    document.getElementById("paramDechirp").value = p.dechirp_strength;
+    document.getElementById("paramSide").value = p.side_focus;
+    document.getElementById("paramDeverb").value = p.deverb_amount ?? 0;
+    document.getElementById("paramTransient").value = p.transient_boost;
+    document.getElementById("paramTube").value = p.tube_warmth ?? 0.20;
+    document.getElementById("paramExciter").value = p.exciter_amount;
+    document.getElementById("paramMono").value = p.mono_below_hz;
+    document.getElementById("paramLufs").value = p.target_lufs ?? -16.0;
+    document.getElementById("paramCeiling").value = p.true_peak_ceiling;
+    sliderBindings.forEach(([id]) => document.getElementById(id).dispatchEvent(new Event("input")));
+  }
+
+  document.getElementById("applyBtn").addEventListener("click", () => runProcessing(false));
+
+  function ensureAudioGraph() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    splitter = audioCtx.createChannelSplitter(2);
+    analyserL = audioCtx.createAnalyser();
+    analyserR = audioCtx.createAnalyser();
+    analyserL.fftSize = ANALYSER_FFT_SIZE;
+    analyserR.fftSize = ANALYSER_FFT_SIZE;
+    splitter.connect(analyserL, 0);
+    splitter.connect(analyserR, 1);
+
+    const kSplitter = audioCtx.createChannelSplitter(2);
+    splitter.connect(kSplitter);
+
+    kAnalyserL = audioCtx.createAnalyser();
+    kAnalyserR = audioCtx.createAnalyser();
+    kAnalyserL.fftSize = ANALYSER_FFT_SIZE;
+    kAnalyserR.fftSize = ANALYSER_FFT_SIZE;
+
+    [0, 1].forEach(ch => {
+      const shelf = audioCtx.createBiquadFilter();
+      shelf.type = "highshelf";
+      shelf.frequency.value = 1681.97;
+      shelf.gain.value = 4.0;
+
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 38.14;
+      hp.Q.value = 0.50;
+
+      kSplitter.connect(shelf, ch);
+      shelf.connect(hp);
+      hp.connect(ch === 0 ? kAnalyserL : kAnalyserR);
+    });
+  }
+
+  function computeSafeDeltaGain(deltaBuf) {
+    let maxPeak = 0;
+    for (let ch = 0; ch < deltaBuf.numberOfChannels; ch++) {
+      const d = deltaBuf.getChannelData(ch);
+      for (let i = 0; i < d.length; i += 4) {
+        const a = Math.abs(d[i]);
+        if (a > maxPeak) maxPeak = a;
+      }
+    }
+    if (maxPeak <= 1e-6) return { gain: 1.0, boostDb: 0.0 };
+    const desiredGain = Math.pow(10, 15.0 / 20.0);
+    const maxSafeGain = 0.92 / maxPeak;
+    const actualGain = Math.max(1.0, Math.min(desiredGain, maxSafeGain));
+    const boostDb = 20.0 * Math.log10(actualGain);
+    return { gain: actualGain, boostDb };
+  }
+
+  async function runProcessing(fromUpload = false) {
+    if (!currentFileId) return;
+    if (!fromUpload) hideErrorAlert();
+
+    const wasPlaying = isPlaying;
+    const savedOffset = getCurrentOffset();
+    if (wasPlaying) stopPlayback(false);
+
+    const abortController = new AbortController();
+    activeAbortController = abortController;
+
+    const targetSlot = activeSlot;
+    setStatus(`PROCESSING 64-BIT DSP [SLOT ${targetSlot}] ...`, "busy");
+    document.getElementById("applyBtn").disabled = true;
+    startProgress(2, `RUNNING 64-BIT DSP [SLOT ${targetSlot}]...`, fromUpload ? 50 : 12, 84);
+
+    const reqParams = getCurrentSliderParams();
+    const payload = {
+      file_id: currentFileId,
+      slot: targetSlot,
+      ...reqParams,
+    };
+
+    let data;
+    try {
+      const res = await fetch("/api/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: abortController.signal,
+      });
+      if (!res.ok) {
+        const rawText = await res.text();
+        throw parseHttpErrorResponse(res.status, rawText);
+      }
+      data = await res.json();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      finishProgress(false);
+      document.getElementById("applyBtn").disabled = false;
+      if (err instanceof TypeError) {
+        showErrorAlert({
+          code: "NETWORK_ERROR",
+          message: "DSP処理リクエストの送信に失敗しました",
+          detail: String(err),
+          hint: "サーバーが起動しているか確認してください。",
+        });
+      } else {
+        showErrorAlert(err || { message: "DSP処理中にエラーが発生しました" });
+      }
+      return;
+    }
+
+    ensureAudioGraph();
+
+    setStatus("DECODING AUDIO BUFFERS ...", "busy");
+    startProgress(3, "DECODING A/B/DELTA BUFFERS...", 86, 98);
+
+    try {
+      const fetchPromises = [
+        sharedOrigBuffer ? Promise.resolve(sharedOrigBuffer) : loadAudioBuffer(data.original_url, abortController.signal),
+        loadAudioBuffer(data.processed_url, abortController.signal),
+        loadAudioBuffer(data.delta_url, abortController.signal),
+      ];
+      const [origBuf, procBuf, deltaBuf] = await Promise.all(fetchPromises);
+      if (!sharedOrigBuffer) {
+        sharedOrigBuffer = origBuf;
+        scanClipPositions(origBuf);
+        applyDetectedHotspot();
+      }
+
+      const deltaAuto = computeSafeDeltaGain(deltaBuf);
+      slots[targetSlot] = {
+        processedBuf: procBuf,
+        deltaBuf: deltaBuf,
+        deltaGain: deltaAuto.gain,
+        deltaBoostDb: deltaAuto.boostDb,
+        afterMetrics: data.result.after_metrics,
+        deltaStats: data.result.delta_stats,
+        params: reqParams,
+        processedUrl: data.processed_url,
+        downloadFilename: data.download_filename,
+      };
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      finishProgress(false);
+      document.getElementById("applyBtn").disabled = false;
+      showErrorAlert(
+        err && err.code
+          ? err
+          : {
+              code: "AUDIO_DECODE_ERROR",
+              message: "ブラウザでの音声バッファ読み込み・デコードに失敗しました",
+              detail: String(err),
+              hint: "入力ファイルのサンプルレートまたは形式がブラウザで再生可能か確認してください。",
+            }
+      );
+      return;
+    }
+
+    const sd = slots[targetSlot];
+    updateHudForSlot(sd);
+
+    const dl = document.getElementById("downloadLink");
+    dl.href = sd.processedUrl;
+    dl.download = sd.downloadFilename;
+    dl.style.display = "inline-block";
+
+    [playBtn, stopBtn, loopBtn,
+     document.getElementById("modeProcessed"),
+     document.getElementById("modeOriginal"),
+     document.getElementById("modeDelta"),
+     document.getElementById("slotBtnA"),
+     document.getElementById("slotBtnB"),
+     document.getElementById("copySlotBtn"),
+     document.getElementById("hotspotJumpBtn")].forEach(el => el.disabled = false);
+
+    document.getElementById("applyBtn").disabled = false;
+    updateSlotButtonsUI();
+    updateTimeReadout(pauseOffset);
+    finishProgress(true);
+    setStatus("READY — [SPC] PLAY · [1/2/3] SRC · [X] A/B · [L] LOOP · [M] MATCH", "ready");
+
+    if (wasPlaying) {
+      pauseOffset = Math.min(savedOffset, sd.processedBuf.duration - 0.05);
+      startPlayback();
+    }
+  }
+
+  async function loadAudioBuffer(url, signal) {
+    const resp = await fetch(url, { signal });
+    if (!resp.ok) {
+      const rawText = await resp.text();
+      throw parseHttpErrorResponse(resp.status, rawText);
+    }
+    const arr = await resp.arrayBuffer();
+    return await audioCtx.decodeAudioData(arr);
+  }
+
+  function scanClipPositions(buf) {
+    clipPositionsNorm = [];
+    const ch0 = buf.getChannelData(0);
+    const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+    const len = ch0.length;
+    const step = Math.max(1, Math.floor(len / 4000));
+    for (let i = 0; i < len; i += step) {
+      if (Math.abs(ch0[i]) >= 0.995 || Math.abs(ch1[i]) >= 0.995) {
+        clipPositionsNorm.push(i / len);
+      }
+    }
+    document.getElementById("clipLegend").style.display = clipPositionsNorm.length ? "inline" : "none";
+  }
+
+  function getActiveSlotData() {
+    return slots[activeSlot] || slots.A || slots.B;
+  }
+
+  function startPlayback() {
+    const sd = getActiveSlotData();
+    if (!sd || !sharedOrigBuffer || isPlaying) return;
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    stEnergyHistory.length = 0;
+    stEnergySum = 0;
+
+    const masterGain = audioCtx.createGain();
+    masterGain.connect(splitter);
+    masterGain.connect(audioCtx.destination);
+
+    const bufMap = {
+      original: sharedOrigBuffer,
+      processed: sd.processedBuf,
+      delta: sd.deltaBuf,
+    };
+
+    ["original", "processed", "delta"].forEach(key => {
+      const src = audioCtx.createBufferSource();
+      src.buffer = bufMap[key];
+      const g = audioCtx.createGain();
+      src.connect(g);
+      g.connect(masterGain);
+      sources[key] = src;
+      gains[key] = g;
+    });
+
+    updateMonitorGains(true);
+
+    const now = audioCtx.currentTime;
+    startTime = now - pauseOffset;
+    sources.original.start(now, pauseOffset);
+    sources.processed.start(now, pauseOffset);
+    sources.delta.start(now, pauseOffset);
+
+    sources.processed.onended = () => {
+      if (isPlaying && !isLoopEnabled && getCurrentOffset() >= sd.processedBuf.duration - 0.05) {
+        stopPlayback(true);
+      }
+    };
+
+    isPlaying = true;
+    playBtn.innerHTML = ICON_PAUSE;
+  }
+
+  function stopPlayback(resetOffset = true) {
+    ["original", "processed", "delta"].forEach(key => {
+      if (sources[key]) {
+        try { sources[key].stop(); } catch (_) {}
+        sources[key].disconnect();
+        sources[key] = null;
+      }
+    });
+    isPlaying = false;
+    if (resetOffset) {
+      pauseOffset = isLoopEnabled ? loopStartSec : 0;
+      updateTimeReadout(pauseOffset);
+      stEnergyHistory.length = 0;
+      stEnergySum = 0;
+    }
+    playBtn.innerHTML = ICON_PLAY;
+  }
+
+  function getCurrentOffset() {
+    const sd = getActiveSlotData();
+    if (!sd) return 0;
+    if (!isPlaying) return pauseOffset;
+    return Math.min(audioCtx.currentTime - startTime, sd.processedBuf.duration);
+  }
+
+  function setMonitorMode(mode) {
+    monitorMode = mode;
+    document.querySelectorAll(".source-tab").forEach(tab => {
+      const active = tab.dataset.mode === mode;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    updateMonitorBadge();
+    updateMonitorGains(false);
+  }
+
+  function updateMonitorGains(immediate = false) {
+    if (!gains.original) return;
+    const sd = getActiveSlotData();
+    const now = audioCtx.currentTime;
+    const match = gainMatchToggle.checked;
+
+    let origGain = 1.0;
+    let procGain = 1.0;
+    if (match && beforeMetrics && sd && sd.afterMetrics) {
+      const diffDb = sd.afterMetrics.integrated_lufs - beforeMetrics.integrated_lufs;
+      if (diffDb > 0) procGain = Math.pow(10, -diffDb / 20);
+      else if (diffDb < 0) origGain = Math.pow(10, diffDb / 20);
+    }
+
+    const deltaBoostGain = sd ? sd.deltaGain : 1.0;
+
+    const targets = {
+      original: monitorMode === "original" ? origGain : 0.0,
+      processed: monitorMode === "processed" ? procGain : 0.0,
+      delta: monitorMode === "delta" ? deltaBoostGain : 0.0,
+    };
+
+    ["original", "processed", "delta"].forEach(k => {
+      if (immediate) gains[k].gain.setValueAtTime(targets[k], now);
+      else gains[k].gain.setTargetAtTime(targets[k], now, 0.012);
+    });
+  }
+
+  playBtn.addEventListener("click", () => {
+    if (isPlaying) {
+      pauseOffset = getCurrentOffset();
+      stopPlayback(false);
+    } else {
+      startPlayback();
+    }
+  });
+  stopBtn.addEventListener("click", () => stopPlayback(true));
+
+  document.querySelectorAll(".source-tab").forEach(btn => {
+    btn.addEventListener("click", () => setMonitorMode(btn.dataset.mode));
+  });
+  gainMatchToggle.addEventListener("change", () => updateMonitorGains(false));
+
+  // Hardware Keyboard Shortcuts
+  window.addEventListener("keydown", e => {
+    if (e.key === "Escape" && isProcessingBusy) {
+      e.preventDefault();
+      cancelActiveOperation();
+      return;
+    }
+    if (e.target.tagName === "INPUT" && e.target.type !== "checkbox") return;
+    if (!getActiveSlotData()) return;
+
+    if (e.code === "Space") {
+      e.preventDefault();
+      playBtn.click();
+    } else if (e.key === "1") {
+      setMonitorMode("processed");
+    } else if (e.key === "2") {
+      setMonitorMode("original");
+    } else if (e.key === "3") {
+      setMonitorMode("delta");
+    } else if (e.key.toLowerCase() === "b") {
+      setMonitorMode(monitorMode === "original" ? "processed" : "original");
+    } else if (e.key.toLowerCase() === "d") {
+      setMonitorMode(monitorMode === "delta" ? "processed" : "delta");
+    } else if (e.key.toLowerCase() === "m") {
+      gainMatchToggle.checked = !gainMatchToggle.checked;
+      updateMonitorGains(false);
+    } else if (e.key.toLowerCase() === "x") {
+      switchSlot(activeSlot === "A" ? "B" : "A");
+    } else if (e.key.toLowerCase() === "l") {
+      loopBtn.click();
+    }
+  });
+
+  // Interactive Waveform Scrubbing & Shift+Drag Custom Loop Range
+  const waveCanvas = document.getElementById("waveform");
+  const waveCtx = waveCanvas.getContext("2d");
+  const waveWrap = document.getElementById("waveWrap");
+  let isScrubbing = false;
+  let loopDragAnchorSec = null;
+
+  function clientXToSec(clientX) {
+    const sd = getActiveSlotData();
+    if (!sd) return 0;
+    const rect = waveCanvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return ratio * sd.processedBuf.duration;
+  }
+
+  function seekToSec(target) {
+    updateTimeReadout(target);
+    if (isPlaying) {
+      stopPlayback(false);
+      pauseOffset = target;
+      startPlayback();
+    } else {
+      pauseOffset = target;
+    }
+  }
+
+  waveWrap.addEventListener("pointerdown", e => {
+    const sd = getActiveSlotData();
+    if (!sd || isProcessingBusy) return;
+    isScrubbing = true;
+    waveWrap.setPointerCapture(e.pointerId);
+    const sec = clientXToSec(e.clientX);
+    if (e.shiftKey) {
+      loopDragAnchorSec = sec;
+      loopStartSec = sec;
+      loopEndSec = sec;
+      setLoopEnabled(true);
+    } else {
+      loopDragAnchorSec = null;
+      seekToSec(sec);
+    }
+  });
+  waveWrap.addEventListener("pointermove", e => {
+    if (!isScrubbing) return;
+    const sec = clientXToSec(e.clientX);
+    if (loopDragAnchorSec !== null) {
+      loopStartSec = Math.min(loopDragAnchorSec, sec);
+      loopEndSec = Math.max(loopDragAnchorSec, sec);
+      const legend = document.getElementById("hotspotLegend");
+      legend.textContent = `◈ LOOP ${formatTimeShort(loopStartSec)}–${formatTimeShort(loopEndSec)}`;
+      legend.style.display = "inline";
+    } else {
+      seekToSec(sec);
+    }
+  });
+  waveWrap.addEventListener("pointerup", () => {
+    if (loopDragAnchorSec !== null && loopEndSec - loopStartSec > 0.3) {
+      seekToSec(loopStartSec);
+    }
+    isScrubbing = false;
+    loopDragAnchorSec = null;
+  });
+  waveWrap.addEventListener("pointercancel", () => {
+    isScrubbing = false;
+    loopDragAnchorSec = null;
+  });
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60).toString().padStart(2, "0");
+    const s = Math.floor(sec % 60).toString().padStart(2, "0");
+    const d = Math.floor((sec % 1) * 10);
+    return `${m}:${s}.${d}`;
+  }
+  function formatTimeShort(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60).toString().padStart(2, "0");
+    return `${m}:${s}`;
+  }
+  function updateTimeReadout(cur) {
+    const sd = getActiveSlotData();
+    const tot = sd ? sd.processedBuf.duration : 0;
+    document.getElementById("timeReadout").textContent = `${formatTime(cur)} / ${formatTime(tot)}`;
+  }
+
+  function drawWaveform(curSec) {
+    const w = waveCanvas.width, h = waveCanvas.height;
+    waveCtx.clearRect(0, 0, w, h);
+
+    waveCtx.strokeStyle = "#1a2030";
+    waveCtx.lineWidth = 1;
+    waveCtx.beginPath();
+    waveCtx.moveTo(0, h / 2);
+    waveCtx.lineTo(w, h / 2);
+    waveCtx.stroke();
+
+    const sd = getActiveSlotData();
+    const activeBuf = !sd ? null
+      : monitorMode === "original" ? sharedOrigBuffer
+      : monitorMode === "delta" ? sd.deltaBuf
+      : sd.processedBuf;
+    if (!activeBuf) return;
+
+    if (loopEndSec > loopStartSec + 0.1) {
+      const lx0 = (loopStartSec / activeBuf.duration) * w;
+      const lx1 = (loopEndSec / activeBuf.duration) * w;
+      waveCtx.fillStyle = isLoopEnabled ? "rgba(16, 185, 129, 0.14)" : "rgba(56, 189, 248, 0.06)";
+      waveCtx.fillRect(lx0, 0, Math.max(2, lx1 - lx0), h);
+
+      waveCtx.strokeStyle = isLoopEnabled ? "rgba(52, 211, 153, 0.75)" : "rgba(56, 189, 248, 0.35)";
+      waveCtx.lineWidth = 1;
+      waveCtx.beginPath();
+      waveCtx.moveTo(lx0, 0); waveCtx.lineTo(lx0, h);
+      waveCtx.moveTo(lx1, 0); waveCtx.lineTo(lx1, h);
+      waveCtx.stroke();
+    }
+
+    if (clipPositionsNorm.length) {
+      waveCtx.fillStyle = "rgba(239, 68, 68, 0.55)";
+      clipPositionsNorm.forEach(norm => {
+        waveCtx.fillRect(Math.floor(norm * w), 0, 1.5, h);
+      });
+    }
+
+    const ch0 = activeBuf.getChannelData(0);
+    const ch1 = activeBuf.numberOfChannels > 1 ? activeBuf.getChannelData(1) : ch0;
+    const samplesPerPx = Math.max(1, Math.floor(ch0.length / w));
+    const midY = h / 2;
+    const ampScale = (h * 0.44);
+
+    const waveColor = monitorMode === "delta" ? "rgba(245, 158, 11, 0.78)"
+                    : monitorMode === "original" ? "rgba(148, 163, 184, 0.65)"
+                    : "rgba(56, 189, 248, 0.78)";
+    waveCtx.fillStyle = waveColor;
+
+    for (let x = 0; x < w; x++) {
+      const start = x * samplesPerPx;
+      let maxL = 0, maxR = 0;
+      const stride = Math.max(1, Math.floor(samplesPerPx / 16));
+      for (let j = 0; j < samplesPerPx; j += stride) {
+        const idx = start + j;
+        if (idx >= ch0.length) break;
+        const aL = Math.abs(ch0[idx]);
+        const aR = Math.abs(ch1[idx]);
+        if (aL > maxL) maxL = aL;
+        if (aR > maxR) maxR = aR;
+      }
+      const topH = Math.max(1, maxL * ampScale);
+      const botH = Math.max(1, maxR * ampScale);
+      waveCtx.fillRect(x, midY - topH, 1, topH + botH);
+    }
+
+    const prog = Math.max(0, Math.min(1, curSec / activeBuf.duration));
+    const px = prog * w;
+    waveCtx.fillStyle = "rgba(56, 189, 248, 0.08)";
+    waveCtx.fillRect(0, 0, px, h);
+    waveCtx.strokeStyle = "#f8fafc";
+    waveCtx.lineWidth = 1.5;
+    waveCtx.beginPath();
+    waveCtx.moveTo(px, 0);
+    waveCtx.lineTo(px, h);
+    waveCtx.stroke();
+  }
+
+  // ===== Meters Loop (Goniometer/Lissajous + Sifam VU + K-Weighted M/S LUFS + Loop Wrap) =====
+  const canvas = document.getElementById("goniometer");
+  const ctx = canvas.getContext("2d");
+  const dataL = new Float32Array(ANALYSER_FFT_SIZE);
+  const dataR = new Float32Array(ANALYSER_FFT_SIZE);
+  const kDataL = new Float32Array(ANALYSER_FFT_SIZE);
+  const kDataR = new Float32Array(ANALYSER_FFT_SIZE);
+
+  const stEnergyHistory = [];
+  let stEnergySum = 0;
+
+  function lufsToBarPct(lufs) {
+    return Math.max(0, Math.min(100, ((lufs + 36.0) / 36.0) * 100));
+  }
+
+  function drawMeters(ts) {
+    requestAnimationFrame(drawMeters);
+    if (ts == null) ts = performance.now();
+
+    let cur = getCurrentOffset();
+    if (isPlaying && isLoopEnabled && loopEndSec > loopStartSec + 0.2 && cur >= loopEndSec) {
+      stopPlayback(false);
+      pauseOffset = loopStartSec;
+      cur = loopStartSec;
+      startPlayback();
+    }
+
+    if (isPlaying) updateTimeReadout(cur);
+    drawWaveform(cur);
+
+    ctx.fillStyle = "rgba(8, 10, 15, 0.28)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const radius = Math.min(cx, cy) - 18;
+
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius); ctx.lineTo(cx, cy + radius);
+    ctx.moveTo(cx - radius, cy); ctx.lineTo(cx + radius, cy);
+    const diag = radius * 0.7071;
+    ctx.moveTo(cx - diag, cy - diag); ctx.lineTo(cx + diag, cy + diag);
+    ctx.moveTo(cx + diag, cy - diag); ctx.lineTo(cx - diag, cy + diag);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(100, 116, 139, 0.65)";
+    ctx.font = "10px monospace";
+    if (scopeMode === "ms") {
+      ctx.fillText("MID", cx - 9, cy - radius - 4);
+      ctx.fillText("L", cx - diag - 10, cy - diag - 2);
+      ctx.fillText("R", cx + diag + 4, cy - diag - 2);
+    } else {
+      ctx.fillText("+R", cx - 6, cy - radius - 4);
+      ctx.fillText("-L", cx - radius - 14, cy + 3);
+      ctx.fillText("+L", cx + radius + 3, cy + 3);
+      ctx.fillText("MONO", cx + diag - 10, cy - diag - 3);
+    }
+
+    if (!isPlaying || !analyserL) {
+      updateAndDrawVU(null, null, ts);
+      return;
+    }
+
+    analyserL.getFloatTimeDomainData(dataL);
+    analyserR.getFloatTimeDomainData(dataR);
+    updateAndDrawVU(dataL, dataR, ts);
+
+    let sumLR = 0, sumLL = 0, sumRR = 0;
+    for (let i = 0; i < dataL.length; i++) {
+      const l = dataL[i], r = dataR[i];
+      sumLR += l * r;
+      sumLL += l * l;
+      sumRR += r * r;
+    }
+
+    const denom = Math.sqrt(sumLL * sumRR);
+    const corr = denom > 1e-10 ? sumLR / denom : 1.0;
+
+    ctx.strokeStyle = corr < 0 ? "rgba(239, 68, 68, 0.82)"
+                    : monitorMode === "delta" ? "rgba(245, 158, 11, 0.78)"
+                    : "rgba(56, 189, 248, 0.78)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < dataL.length; i += 4) {
+      const l = dataL[i], r = dataR[i];
+      let x, y;
+      if (scopeMode === "ms") {
+        x = (r - l) * 0.7071 * radius;
+        y = (l + r) * 0.7071 * radius;
+      } else {
+        x = l * radius * 0.92;
+        y = r * radius * 0.92;
+      }
+      if (i === 0) ctx.moveTo(cx + x, cy - y);
+      else ctx.lineTo(cx + x, cy - y);
+    }
+    ctx.stroke();
+
+    const corrEl = document.getElementById("corrValue");
+    const corrBar = document.getElementById("corrBar");
+    corrEl.textContent = (corr >= 0 ? "+" : "") + corr.toFixed(2);
+    corrEl.style.color = corr < 0 ? "#ef4444" : (corr < 0.25 ? "#f59e0b" : "#38bdf8");
+
+    if (corr >= 0) {
+      corrBar.style.left = "50%";
+      corrBar.style.width = `${corr * 50}%`;
+      corrBar.style.background = corr < 0.25 ? "#f59e0b" : "#38bdf8";
+    } else {
+      const w = Math.abs(corr) * 50;
+      corrBar.style.left = `${50 - w}%`;
+      corrBar.style.width = `${w}%`;
+      corrBar.style.background = "#ef4444";
+    }
+
+    let kMeanSq = 0;
+    if (kAnalyserL && kAnalyserR) {
+      kAnalyserL.getFloatTimeDomainData(kDataL);
+      kAnalyserR.getFloatTimeDomainData(kDataR);
+      const momSamples = Math.min(kDataL.length, Math.floor((audioCtx ? audioCtx.sampleRate : 48000) * 0.4));
+      const startIdx = kDataL.length - momSamples;
+      let kSum = 0;
+      for (let i = startIdx; i < kDataL.length; i++) {
+        kSum += kDataL[i] * kDataL[i] + kDataR[i] * kDataR[i];
+      }
+      kMeanSq = kSum / momSamples;
+    } else {
+      kMeanSq = (sumLL + sumRR) / dataL.length;
+    }
+
+    const momLufs = kMeanSq > 1e-12 ? -0.691 + 10 * Math.log10(kMeanSq) : -100;
+
+    stEnergyHistory.push({ ts, energy: kMeanSq });
+    stEnergySum += kMeanSq;
+    while (stEnergyHistory.length > 1 && ts - stEnergyHistory[0].ts > 3000) {
+      stEnergySum -= stEnergyHistory.shift().energy;
+    }
+    const stMeanSq = stEnergyHistory.length ? (stEnergySum / stEnergyHistory.length) : 0;
+    const stLufs = stMeanSq > 1e-12 ? -0.691 + 10 * Math.log10(stMeanSq) : -100;
+
+    const momStr = momLufs > -70 ? momLufs.toFixed(1) : "-∞";
+    const stStr = stLufs > -70 ? stLufs.toFixed(1) : "-∞";
+    document.getElementById("lufsReadout").textContent = `M: ${momStr} / S: ${stStr}`;
+
+    const lufsBar = document.getElementById("lufsBar");
+    lufsBar.style.width = `${lufsToBarPct(momLufs)}%`;
+    lufsBar.className = "lufs-bar" + (momLufs > -9 ? " over" : momLufs > -14 ? " hot" : "");
+
+    const stMarker = document.getElementById("lufsStMarker");
+    stMarker.style.left = `${lufsToBarPct(stLufs)}%`;
+  }
+
+  // ===== Authentic Sifam-Style VU Meter =====
+  const VU_SCALE_TABLE = [
+    [-30, 0.000], [-20, 0.115], [-15, 0.195], [-10, 0.305], [-7, 0.400],
+    [-6, 0.438], [-5, 0.480], [-4, 0.525], [-3, 0.575], [-2, 0.625],
+    [-1, 0.672], [0, 0.718], [1, 0.812], [2, 0.906], [3, 1.000],
+  ];
+
+  function dbToVuDeflection(db) {
+    if (db <= VU_SCALE_TABLE[0][0]) return 0;
+    const last = VU_SCALE_TABLE[VU_SCALE_TABLE.length - 1];
+    if (db >= last[0]) return 1;
+    for (let i = 0; i < VU_SCALE_TABLE.length - 1; i++) {
+      const [d0, f0] = VU_SCALE_TABLE[i];
+      const [d1, f1] = VU_SCALE_TABLE[i + 1];
+      if (db >= d0 && db <= d1) {
+        return f0 + ((db - d0) / (d1 - d0)) * (f1 - f0);
+      }
+    }
+    return 0;
+  }
+
+  const vuCanvas = document.getElementById("vumeter");
+  const vuCtx = vuCanvas.getContext("2d");
+
+  const vuState = {
+    l: { pos: 0, vel: 0 },
+    r: { pos: 0, vel: 0 },
+    peakLT: 0,
+    peakRT: 0,
+    lastTs: null,
+  };
+
+  function vuChannelMeasure(data) {
+    if (!data) return { targetPos: 0, peak: 0 };
+    let sum = 0, peak = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      sum += v * v;
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+    }
+    const rms = Math.sqrt(sum / data.length);
+    const vuDb = 20 * Math.log10(rms + 1e-9) - vuZeroRefDb;
+    return { targetPos: dbToVuDeflection(vuDb), peak };
+  }
+
+  function stepMovingCoil(state, targetPos, dtSec) {
+    const subSteps = 4;
+    const h = dtSec / subSteps;
+    const wn = targetPos >= state.pos ? 13.8 : 11.2;
+    const zeta = 0.92;
+    for (let s = 0; s < subSteps; s++) {
+      const acc = wn * wn * (targetPos - state.pos) - 2 * zeta * wn * state.vel;
+      state.vel += acc * h;
+      state.pos += state.vel * h;
+      if (state.pos < 0) { state.pos = 0; if (state.vel < 0) state.vel = 0; }
+      if (state.pos > 1.03) { state.pos = 1.03; if (state.vel > 0) state.vel = 0; }
+    }
+  }
+
+  function drawOneVU(g, x0, y0, w, h, pos, peakOn, label) {
+    const px = x0 + w / 2;
+    const py = y0 + h - 13;
+    const radius = w * 0.82;
+    const sweepDeg = 46;
+    const angleFor = f => (-sweepDeg + f * (sweepDeg * 2)) * Math.PI / 180;
+
+    g.save();
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x0, y0, w, h, 5); else g.rect(x0, y0, w, h);
+    g.fillStyle = "#0b0e16";
+    g.fill();
+    g.strokeStyle = "#1a2030";
+    g.lineWidth = 1;
+    g.stroke();
+    g.clip();
+
+    const aStart = angleFor(dbToVuDeflection(-20));
+    const aZero  = angleFor(dbToVuDeflection(0));
+    const aEnd   = angleFor(1.0);
+
+    g.beginPath();
+    g.arc(px, py, radius - 13, aStart - Math.PI / 2, aZero - Math.PI / 2);
+    g.strokeStyle = "#475569";
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(px, py, radius - 11.5, aZero - Math.PI / 2, aEnd - Math.PI / 2);
+    g.strokeStyle = "#ef4444";
+    g.lineWidth = 3.8;
+    g.stroke();
+
+    for (let db = -10; db <= 3; db++) {
+      const a = angleFor(dbToVuDeflection(db));
+      const isMajor = [-10, -7, -5, -3, -2, -1, 0, 1, 2, 3].includes(db);
+      const inner = isMajor ? radius - 13 : radius - 10;
+      const outer = isMajor ? radius - 3 : radius - 5;
+      g.beginPath();
+      g.moveTo(px + inner * Math.sin(a), py - inner * Math.cos(a));
+      g.lineTo(px + outer * Math.sin(a), py - outer * Math.cos(a));
+      g.strokeStyle = db >= 0 ? "#ef4444" : (isMajor ? "#94a3b8" : "#475569");
+      g.lineWidth = isMajor ? 1.4 : 0.9;
+      g.stroke();
+    }
+
+    const dbLabels = [
+      [-20, "20"], [-10, "10"], [-7, "7"], [-5, "5"], [-3, "3"],
+      [-1, "1"], [0, "0"], [1, "+1"], [2, "+2"], [3, "+3"]
+    ];
+    g.font = "700 8px monospace";
+    g.textAlign = "center";
+    dbLabels.forEach(([db, txt]) => {
+      const a = angleFor(dbToVuDeflection(db));
+      g.fillStyle = db >= 0 ? "#ef4444" : "#cbd5e1";
+      g.fillText(txt, px + (radius - 22) * Math.sin(a), py - (radius - 22) * Math.cos(a) + 2.5);
+    });
+
+    const pctMarks = [[0.0, "0"], [0.359, "50"], [0.718, "100%"]];
+    g.font = "600 6.5px monospace";
+    pctMarks.forEach(([f, txt]) => {
+      const a = angleFor(f);
+      g.beginPath();
+      g.moveTo(px + (radius - 16) * Math.sin(a), py - (radius - 16) * Math.cos(a));
+      g.lineTo(px + (radius - 13) * Math.sin(a), py - (radius - 13) * Math.cos(a));
+      g.strokeStyle = f >= 0.718 ? "#ef4444" : "#64748b";
+      g.lineWidth = 1;
+      g.stroke();
+      g.fillStyle = f >= 0.718 ? "#ef4444" : "#64748b";
+      g.fillText(txt, px + (radius - 31) * Math.sin(a), py - (radius - 31) * Math.cos(a) + 2);
+    });
+
+    g.fillStyle = "#94a3b8";
+    g.font = "700 10px monospace";
+    g.textAlign = "left";
+    g.fillText(`CH ${label}`, x0 + 8, y0 + 15);
+
+    g.font = "700 10px monospace";
+    g.textAlign = "center";
+    g.fillStyle = "#475569";
+    g.fillText("VU", px, py - radius * 0.28);
+
+    g.beginPath();
+    g.arc(x0 + w - 12, y0 + 12, 3.8, 0, Math.PI * 2);
+    g.fillStyle = peakOn ? "#ef4444" : "#1a2030";
+    g.fill();
+    if (peakOn) {
+      g.shadowColor = "#ef4444";
+      g.shadowBlur = 8;
+      g.fill();
+      g.shadowBlur = 0;
+    }
+
+    const na = angleFor(pos);
+    g.beginPath();
+    g.moveTo(px - 6 * Math.sin(na), py + 6 * Math.cos(na));
+    g.lineTo(px + (radius - 2) * Math.sin(na), py - (radius - 2) * Math.cos(na));
+    g.strokeStyle = pos >= 0.718 ? "#f87171" : "#38bdf8";
+    g.lineWidth = 1.6;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(px, py, 6, 0, Math.PI * 2);
+    g.fillStyle = "#141923";
+    g.fill();
+    g.strokeStyle = "#334155";
+    g.lineWidth = 1;
+    g.stroke();
+
+    g.restore();
+  }
+
+  function updateAndDrawVU(dL, dR, ts) {
+    if (ts == null) ts = performance.now();
+    const dt = vuState.lastTs == null ? 16 : Math.min(100, ts - vuState.lastTs);
+    vuState.lastTs = ts;
+    const dtSec = dt / 1000;
+
+    const cL = vuChannelMeasure(dL);
+    const cR = vuChannelMeasure(dR);
+
+    stepMovingCoil(vuState.l, cL.targetPos, dtSec);
+    stepMovingCoil(vuState.r, cR.targetPos, dtSec);
+
+    if (cL.peak > 0.89) vuState.peakLT = 1.2;
+    if (cR.peak > 0.89) vuState.peakRT = 1.2;
+    vuState.peakLT = Math.max(0, vuState.peakLT - dtSec);
+    vuState.peakRT = Math.max(0, vuState.peakRT - dtSec);
+
+    vuCtx.clearRect(0, 0, vuCanvas.width, vuCanvas.height);
+    drawOneVU(vuCtx, 2, 2, 155, 132, vuState.l.pos, vuState.peakLT > 0, "L");
+    drawOneVU(vuCtx, 163, 2, 155, 132, vuState.r.pos, vuState.peakRT > 0, "R");
+  }
+
+  drawMeters();
+</script>
+</body>
+</html>

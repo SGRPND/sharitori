@@ -1,0 +1,14 @@
+# Core DSP
+numpy>=1.26
+scipy>=1.11
+soundfile>=0.12
+pyloudnorm>=0.1.1
+
+# Web UI (web_app.py)
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.0
+python-multipart>=0.0.9
+
+# MCP server (mcp_server.py)
+mcp>=1.0

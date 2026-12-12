@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.web_workspace/
+*.wav
+*.flac
+*.mp3
+*_DELTA.*
+.DS_Store
