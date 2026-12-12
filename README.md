@@ -10,6 +10,8 @@ loudness target — all on your own machine. No audio ever leaves your computer.
 >
 > 日本語の説明は [README.ja.md](README.ja.md) をどうぞ。
 
+![Sharitori Web UI](docs/ui.png)
+
 ## What it does
 
 - **Analyze** — measures integrated LUFS (ITU-R BS.1770), true peak

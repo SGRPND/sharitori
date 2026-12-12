@@ -10,6 +10,8 @@ AI/MP3音源特有の高域の「シャリ感」（チャープアーティフ�
 >
 > English version: [README.md](README.md)
 
+![Sharitori Web UI](docs/ui.png)
+
 ## できること
 
 - **解析** — 統合LUFS（ITU-R BS.1770準拠）、True Peak（4倍オーバーサンプリング）、
