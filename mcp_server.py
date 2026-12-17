@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 from dsp_core import (
     analyze_audio,
     batch_audit,
@@ -20,7 +21,7 @@ PRESET_STEP_DOWN = {
 }
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def tool_analyze_audio(file_path: str) -> str:
     """
     音声ファイル(WAV/MP3/FLAC等)を解析し、LUFSラウドネス、True Peak、ハードクリップ箇所、
@@ -30,7 +31,7 @@ def tool_analyze_audio(file_path: str) -> str:
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
 def tool_clean_audio(
     input_path: str,
     output_path: str,
@@ -112,7 +113,7 @@ def tool_clean_audio(
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
 def tool_clean_stems(
     folder_path: str,
     output_dir: str,
@@ -134,7 +135,7 @@ def tool_clean_stems(
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
 def tool_batch_audit(
     folder_path: str,
     export_hotspots: bool = False,
